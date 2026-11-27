@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# WanderLog local database
+wanderlog.db
+wanderlog.db-*
+.streamlit/secrets.toml

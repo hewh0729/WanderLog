@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; color: #193d34; font: 14px system-ui, sans-serif; }
+  .globe { padding: 12px 16px; border: 1px solid #dee8e0; border-radius: 16px; background: #f0f5f3; }
+  .controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  button { font: inherit; color: inherit; background: #fff; border: 1px solid #c9dcd0; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  canvas { display: block; width: 100%; height: 410px; cursor: grab; touch-action: none; }
+  canvas:active { cursor: grabbing; }
+  output { display: block; padding: 8px; text-align: center; font-weight: 600; }
+  [hidden] { display: none !important; }
+  .actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  select { font: inherit; color: inherit; border: 1px solid #c9dcd0; border-radius: 8px; background: white; padding: 5px; max-width: 100%; }
+  #china-map { display: block; width: 100%; height: 390px; }
+  #china-map [data-code] { cursor: pointer; }
+  #china-map [data-code]:hover { stroke: #193d34; stroke-width: 1.4; }
+  .map-status { text-align: center; padding: 5px 0; min-height: 1.6em; }
+</style>
+<section id="world-panel" class="globe" aria-label="世界旅行足迹">
+  <div class="controls"><span>拖动旋转，点击国家查看次数</span><div class="actions"><button id="open-china" type="button">中国城市足迹</button><button id="rotation" type="button"></button></div></div>
+  <canvas id="earth" aria-label="可拖动旋转的世界地球"></canvas>
+  <output id="selection" aria-live="polite">点击地球选择国家或地区</output>
+</section>
+<section id="china-panel" class="globe" aria-label="中国城市足迹" hidden>
+  <div class="controls">
+    <button id="back-world" type="button">← 返回地球</button>
+    <label>选择省级行政区 <select id="province"></select></label>
+  </div>
+  <svg id="china-map" role="group" aria-label="中国城市足迹平面地图"></svg>
+  <output id="china-selection" aria-live="polite"></output>
+  <div id="china-status" class="map-status"></div>
+</section>
+<script>__D3__</script>
+<script>
+const data = __GLOBE_DATA__;
+const canvas = document.querySelector("#earth");
+const context = canvas.getContext("2d");
+const rotationButton = document.querySelector("#rotation");
+const selection = document.querySelector("#selection");
+const projection = d3.geoOrthographic().clipAngle(90).precision(0.6);
+const path = d3.geoPath(projection).digits(1);
+const sphere = {type: "Sphere"};
+const countries = data.countries.map(country => ({
+  ...country,
+  geometry: country.path ? {
+    type: "Polygon",
+    coordinates: country.path.split("Z").filter(ring => ring.trim()).map(ring => {
+      const coordinates = ring.trim().slice(1).split(" ").map(point => {
+        const [x, y] = point.split(",").map(Number);
+        return [x / 3 - 180, 85 - y / 3];
+      });
+      return [...coordinates, coordinates[0]];
+    })
+  } : null
+}));
+const firstVisit = countries.find(country => country.count > 0);
+let rotation = firstVisit ? [-firstVisit.point[0], -firstVisit.point[1], 0] : [-15, -15, 0];
+let spinning = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+let selected = null;
+let drag = null;
+let drawn = [];
+let width = 0;
+let height = 0;
+let dirty = true;
+let lastFrame = 0;
+
+function resize() {
+  if (worldPanel.hidden) return;
+  width = canvas.clientWidth;
+  height = canvas.clientHeight;
+  const ratio = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  projection.translate([width / 2, height / 2]).scale(Math.min(width, height) * 0.46);
+  dirty = true;
+}
+
+function draw() {
+  context.clearRect(0, 0, width, height);
+  projection.rotate(rotation);
+  const outline = new Path2D(path(sphere));
+  const shade = context.createRadialGradient(width * 0.43, height * 0.34, 0, width / 2, height / 2, projection.scale());
+  shade.addColorStop(0, "#f8fcfb");
+  shade.addColorStop(1, "#cadae0");
+  context.fillStyle = shade;
+  context.fill(outline);
+
+  const visible = [];
+  const dots = [];
+  for (const country of countries) {
+    const color = country.count
+      ? d3.interpolateRgb("#83bc91", "#15513a")((country.count - 1) / (country.count + 5))
+      : "#c6cdca";
+    const projected = country.geometry && path(country.geometry);
+    if (projected) {
+      const area = new Path2D(projected);
+      context.fillStyle = color;
+      context.fill(area, "evenodd");
+      context.strokeStyle = "#f3f7f5";
+      context.lineWidth = 0.55;
+      context.stroke(area);
+      visible.push({area, country});
+    }
+    if ((!country.geometry || country.count) &&
+        d3.geoDistance(country.point, projection.invert([width / 2, height / 2])) < Math.PI / 2) {
+      const [x, y] = projection(country.point);
+      const dot = new Path2D();
+      dot.arc(x, y, country.count ? 4.5 : 2, 0, 2 * Math.PI);
+      dots.push({area: dot, country, color});
+    }
+  }
+  for (const {area, color} of dots) {
+    context.fillStyle = color;
+    context.fill(area);
+    context.strokeStyle = "#fff";
+    context.lineWidth = 1.2;
+    context.stroke(area);
+  }
+  drawn = [...visible, ...dots];
+  if (selected) {
+    context.strokeStyle = "#183d31";
+    context.lineWidth = 1.8;
+    for (const {area, country} of drawn) {
+      if (country === selected) context.stroke(area);
+    }
+  }
+  context.strokeStyle = "#a7bcb3";
+  context.lineWidth = 1;
+  context.stroke(outline);
+}
+
+function updateButton() {
+  rotationButton.textContent = spinning ? "暂停自转" : "继续自转";
+}
+rotationButton.addEventListener("click", () => {
+  spinning = !spinning;
+  updateButton();
+});
+canvas.addEventListener("pointerdown", event => {
+  if (drag) return;
+  drag = {id: event.pointerId, x: event.offsetX, y: event.offsetY, rotation: [...rotation], moved: false};
+  canvas.setPointerCapture(event.pointerId);
+});
+canvas.addEventListener("pointermove", event => {
+  if (!drag || drag.id !== event.pointerId) return;
+  const dx = event.offsetX - drag.x;
+  const dy = event.offsetY - drag.y;
+  if (Math.hypot(dx, dy) < 4 && !drag.moved) return;
+  drag.moved = true;
+  rotation = [drag.rotation[0] + dx * 0.45, Math.max(-88, Math.min(88, drag.rotation[1] - dy * 0.45)), 0];
+  dirty = true;
+});
+canvas.addEventListener("pointerup", event => {
+  if (!drag || drag.id !== event.pointerId) return;
+  if (!drag.moved) {
+    const ratio = canvas.width / width;
+    selected = drawn.findLast(({area}) =>
+      context.isPointInPath(area, event.offsetX * ratio, event.offsetY * ratio, "evenodd")
+    )?.country || null;
+    if (selected) {
+      selection.textContent = selected.name + " · 到访 " + selected.count + " 次";
+      spinning = false;
+      updateButton();
+      if (selected.code === "CN") openChina();
+    } else {
+      selection.textContent = "点击地球选择国家或地区";
+    }
+    dirty = true;
+  }
+  drag = null;
+});
+canvas.addEventListener("lostpointercapture", () => { drag = null; });
+
+function animate(time) {
+  if (time - lastFrame >= 32) {
+    if (spinning && !drag && !worldPanel.hidden) {
+      rotation[0] -= Math.min(time - lastFrame, 100) * 0.004;
+      dirty = true;
+    }
+    if (dirty && !worldPanel.hidden) {
+      draw();
+      dirty = false;
+    }
+    lastFrame = time;
+  }
+  requestAnimationFrame(animate);
+}
+const worldPanel = document.querySelector("#world-panel");
+const chinaPanel = document.querySelector("#china-panel");
+const provinceSelect = document.querySelector("#province");
+const chinaMap = document.querySelector("#china-map");
+const chinaSelection = document.querySelector("#china-selection");
+const provinces = data.china.boundaries.provinces;
+const counts = data.china.counts;
+const visited = Object.keys(counts).length;
+const svgNS = "http://www.w3.org/2000/svg";
+
+provinceSelect.add(new Option("全国", ""));
+for (const province of provinces) {
+  provinceSelect.add(new Option(province.name, province.code));
+}
+
+function addShape(area, fill, stroke, title, onClick) {
+  const shape = document.createElementNS(svgNS, "path");
+  shape.setAttribute("d", area.path);
+  shape.setAttribute("fill", fill);
+  shape.setAttribute("fill-rule", "evenodd");
+  shape.setAttribute("stroke", stroke);
+  shape.setAttribute("stroke-width", "0.7");
+  shape.setAttribute("vector-effect", "non-scaling-stroke");
+  if (title) {
+    const tooltip = document.createElementNS(svgNS, "title");
+    tooltip.textContent = title;
+    shape.append(tooltip);
+  }
+  if (onClick) {
+    shape.dataset.code = area.code;
+    shape.setAttribute("role", "button");
+    shape.setAttribute("aria-label", title);
+    shape.addEventListener("click", onClick);
+  }
+  chinaMap.append(shape);
+}
+
+function drawChina() {
+  const selectedProvince = provinces.find(province => province.code === provinceSelect.value);
+  const areas = selectedProvince ? [selectedProvince] : provinces;
+  const bounds = selectedProvince ? selectedProvince.bounds : data.china.boundaries.bounds;
+  const [x0, y0, x1, y1] = bounds;
+  const padding = Math.max(x1 - x0, y1 - y0) * 0.035;
+  chinaMap.setAttribute("viewBox",
+    [x0 - padding, y0 - padding, x1 - x0 + padding * 2, y1 - y0 + padding * 2].join(" "));
+  chinaMap.replaceChildren();
+
+  for (const province of areas) {
+    const openProvince = () => {
+      provinceSelect.value = province.code;
+      drawChina();
+    };
+    const provinceCount = counts[province.code] || 0;
+    const provinceTitle = `${province.name} · 到访 ${provinceCount} 次`;
+    const selectProvince = selectedProvince
+      ? () => { chinaSelection.textContent = provinceTitle; }
+      : openProvince;
+
+    addShape(province, (provinceCount && !selectedProvince) ? "#61a97f" : "#fff", "#6d8b7e", provinceTitle, selectProvince);
+    for (const city of province.cities) {
+      const count = counts[city.code] || 0;
+      const label = `${city.name} · 到访 ${count} 次`;
+      addShape(city, count ? "#61a97f" : (provinceCount && !selectedProvince) ? "transparent" : "#fff", "#bbc9c1",
+        label, selectedProvince ? () => { chinaSelection.textContent = label; } : () => {
+          openProvince();
+          chinaSelection.textContent = label;
+        });
+    }
+    addShape(province, "none", "#6d8b7e");
+  }
+
+  if (!selectedProvince || selectedProvince.code === "460000") {
+    addShape(data.china.boundaries.maritime, "#657e72", "none");
+  }
+  chinaSelection.textContent = selectedProvince
+    ? `${selectedProvince.name} · 点击地图上的城市或区县查看次数`
+    : "点击地图或使用下拉框，查看某个省级行政区";
+  const notes = [`已点亮 ${visited} 个城市或区县`, "白色为未到访"];
+  if (data.china.unmatched) notes.push(`${data.china.unmatched} 条记录未匹配到城市`);
+  document.querySelector("#china-status").textContent = notes.join(" · ");
+}
+
+function openChina() {
+  worldPanel.hidden = true;
+  chinaPanel.hidden = false;
+  drawChina();
+}
+document.querySelector("#open-china").addEventListener("click", openChina);
+document.querySelector("#back-world").addEventListener("click", () => {
+  chinaPanel.hidden = true;
+  worldPanel.hidden = false;
+  resize();
+});
+provinceSelect.addEventListener("change", drawChina);
+
+new ResizeObserver(resize).observe(canvas);
+resize();
+updateButton();
+requestAnimationFrame(animate);
+</script>
+</html>
