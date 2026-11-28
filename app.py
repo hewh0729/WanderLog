@@ -62,17 +62,22 @@ footer {
     color: #FFFFFF;
 }
 
-[data-testid="stSidebar"] .stButton button {
+[data-testid="stSidebar"] [class*="st-key-nav_"] button {
     background: transparent;
     color: #E4EDE7;
     border: none;
     border-radius: 10px;
-    justify-content: flex-start;
+    display: flex;
+    justify-content: flex-start !important;
     text-align: left;
     gap: 0.75rem;
-    padding-inline: 1rem;
+    padding-inline: 1rem !important;
     min-height: 48px;
     width: 100%;
+}
+
+[data-testid="stSidebar"] [class*="st-key-nav_"] button [data-testid="stMarkdownContainer"] {
+    text-align: left;
 }
 
 [data-testid="stSidebar"] .stButton button:hover {

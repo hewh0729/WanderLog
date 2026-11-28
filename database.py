@@ -544,24 +544,45 @@ def get_expenses(user_id):
         """, (user_id,)).fetchall()
 
 
-def save_expense(user_id, title, category, amount_cents, spent_on, trip_id, notes, expense_id=None):
+INSERT_EXPENSE = """
+    INSERT INTO travel_expenses
+        (title, category, amount_cents, spent_on, trip_id, notes, user_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+"""
+
+
+def _validate_expense_amount(amount_cents):
     if not 0 < amount_cents <= 99_999_999:
         raise ValueError("金额须在 0.01 至 999,999.99 元之间。")
 
+
+def _check_expense_trip(conn, user_id, trip_id):
+    if trip_id is not None and not conn.execute(
+        "SELECT 1 FROM trips WHERE user_id = ? AND id = ?", (user_id, trip_id)
+    ).fetchone():
+        raise ValueError("找不到所选旅行记录。")
+
+
+def save_expenses(user_id, entries, trip_id=None):
+    values = []
+    for title, category, amount_cents, spent_on, notes in entries:
+        _validate_expense_amount(amount_cents)
+        values.append((title, category, amount_cents, spent_on.isoformat(), trip_id, notes, user_id))
     with db_session() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        if trip_id is not None and not conn.execute(
-            "SELECT 1 FROM trips WHERE user_id = ? AND id = ?", (user_id, trip_id)
-        ).fetchone():
-            raise ValueError("找不到所选旅行记录。")
+        _check_expense_trip(conn, user_id, trip_id)
+        conn.executemany(INSERT_EXPENSE, values)
 
+
+def save_expense(user_id, title, category, amount_cents, spent_on, trip_id, notes, expense_id=None):
+    _validate_expense_amount(amount_cents)
+
+    with db_session() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        _check_expense_trip(conn, user_id, trip_id)
         values = (title, category, amount_cents, spent_on.isoformat(), trip_id, notes, user_id)
         if expense_id is None:
-            conn.execute("""
-                INSERT INTO travel_expenses
-                    (title, category, amount_cents, spent_on, trip_id, notes, user_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            """, values)
+            conn.execute(INSERT_EXPENSE, values)
         else:
             changed = conn.execute("""
                 UPDATE travel_expenses

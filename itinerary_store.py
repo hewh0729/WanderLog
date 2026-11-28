@@ -10,38 +10,51 @@ def get_itineraries(user_id):
         """, (user_id,)).fetchall()
 
 
-def save_itinerary(user_id, title, destination, start, end, notes, itinerary_id=None):
+def save_itinerary(user_id, title, destination, start, end, notes, itinerary_id=None, activities=()):
     start, end = start.isoformat(), end.isoformat()
     if end < start:
         raise ValueError("结束日期不能早于出发日期。")
 
+    if any(not start <= item[0] <= end for item in activities):
+        raise ValueError("导入的安排超出行程日期，请调整起止日期后再保存。")
+
     values = (title, destination, start, end, notes)
     with db_session() as conn:
         if itinerary_id is None:
-            return conn.execute("""
+            itinerary_id = conn.execute("""
                 INSERT INTO itineraries (title, destination, start_date, end_date, notes, user_id)
                 VALUES (?, ?, ?, ?, ?, ?)
             """, (*values, user_id)).lastrowid
 
-        conn.execute("BEGIN IMMEDIATE")
-        plan = conn.execute(
-            "SELECT id FROM itineraries WHERE id = ? AND user_id = ?",
-            (itinerary_id, user_id),
-        ).fetchone()
-        if plan is None:
-            raise ValueError("找不到这份行程。")
-        outside = conn.execute("""
-            SELECT MIN(day), MAX(day) FROM itinerary_activities
-            WHERE itinerary_id = ? AND (day < ? OR day > ?)
-        """, (itinerary_id, start, end)).fetchone()
-        if outside[0]:
-            raise ValueError(f"新日期范围排除了 {outside[0]} 至 {outside[1]} 的安排，请先移动或移除这些安排。")
+        else:
+            conn.execute("BEGIN IMMEDIATE")
+            plan = conn.execute(
+                "SELECT id FROM itineraries WHERE id = ? AND user_id = ?",
+                (itinerary_id, user_id),
+            ).fetchone()
+            if plan is None:
+                raise ValueError("找不到这份行程。")
+            outside = conn.execute("""
+                SELECT MIN(day), MAX(day) FROM itinerary_activities
+                WHERE itinerary_id = ? AND (day < ? OR day > ?)
+            """, (itinerary_id, start, end)).fetchone()
+            if outside[0]:
+                raise ValueError(f"新日期范围排除了 {outside[0]} 至 {outside[1]} 的安排，请先移动或移除这些安排。")
 
-        conn.execute("""
-            UPDATE itineraries
-            SET title = ?, destination = ?, start_date = ?, end_date = ?, notes = ?
-            WHERE id = ? AND user_id = ?
-        """, (*values, itinerary_id, user_id))
+            conn.execute("""
+                UPDATE itineraries
+                SET title = ?, destination = ?, start_date = ?, end_date = ?, notes = ?
+                WHERE id = ? AND user_id = ?
+            """, (*values, itinerary_id, user_id))
+        conn.executemany("""
+            INSERT INTO itinerary_activities (day, start_time, title, place, notes, itinerary_id)
+            SELECT ?, ?, ?, ?, ?, ?
+            WHERE NOT EXISTS (
+                SELECT 1 FROM itinerary_activities
+                WHERE itinerary_id = ? AND day = ? AND start_time IS ?
+                  AND title = ? AND place = ? AND notes = ?
+            )
+        """, ((*item, itinerary_id, itinerary_id, *item) for item in activities))
         return itinerary_id
 
 
