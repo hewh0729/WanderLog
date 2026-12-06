@@ -134,6 +134,13 @@ def init_db():
 
 
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS itinerary_trips (
+                itinerary_id INTEGER PRIMARY KEY REFERENCES itineraries(id) ON DELETE CASCADE,
+                trip_id INTEGER NOT NULL UNIQUE REFERENCES trips(id) ON DELETE CASCADE
+            )
+        """)
+
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS favorite_destinations (
                 id INTEGER PRIMARY KEY,
                 user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -312,10 +319,23 @@ def create_trip(
     longitude=None,
     region_code=None,
     city_name="",
-    photos=None
+    photos=None,
+    itinerary_id=None
 ):
 
     with db_session() as conn:
+        if itinerary_id is not None:
+            conn.execute("BEGIN IMMEDIATE")
+            itinerary = conn.execute("""
+                SELECT link.trip_id
+                FROM itineraries AS plan
+                LEFT JOIN itinerary_trips AS link ON link.itinerary_id = plan.id
+                WHERE plan.id = ? AND plan.user_id = ?
+            """, (itinerary_id, user_id)).fetchone()
+            if itinerary is None:
+                raise ValueError("找不到这份行程。")
+            if itinerary["trip_id"] is not None:
+                raise ValueError("这份行程已有旅行记录，请打开原记录。")
 
         cursor = conn.execute("""
             INSERT INTO trips (
@@ -341,7 +361,24 @@ def create_trip(
 
         if photos is not None:
             _save_trip_photos(conn, cursor.lastrowid, photos)
+        if itinerary_id is not None:
+            conn.execute(
+                "INSERT INTO itinerary_trips (itinerary_id, trip_id) VALUES (?, ?)",
+                (itinerary_id, cursor.lastrowid),
+            )
         return cursor.lastrowid
+
+
+def get_itinerary_trip_id(user_id, itinerary_id):
+    with db_session() as conn:
+        row = conn.execute("""
+            SELECT trip.id
+            FROM itinerary_trips AS link
+            JOIN itineraries AS plan ON plan.id = link.itinerary_id
+            JOIN trips AS trip ON trip.id = link.trip_id AND trip.user_id = plan.user_id
+            WHERE plan.user_id = ? AND plan.id = ?
+        """, (user_id, itinerary_id)).fetchone()
+        return row["id"] if row else None
 
 
 # ==================== 查询全部旅行 ====================
@@ -351,9 +388,11 @@ def get_trips(user_id):
     with db_session() as conn:
 
         rows = conn.execute("""
-            SELECT * FROM trips
+            SELECT trips.*, link.itinerary_id
+            FROM trips
+            LEFT JOIN itinerary_trips AS link ON link.trip_id = trips.id
             WHERE user_id = ?
-            ORDER BY start_date DESC, id DESC
+            ORDER BY trips.start_date DESC, trips.id DESC
         """, (user_id,)).fetchall()
 
         return _attach_trip_photos(conn, [dict(row) for row in rows])
@@ -366,8 +405,10 @@ def get_trip(user_id, trip_id):
     with db_session() as conn:
 
         row = conn.execute("""
-            SELECT * FROM trips
-            WHERE user_id = ? AND id = ?
+            SELECT trips.*, link.itinerary_id
+            FROM trips
+            LEFT JOIN itinerary_trips AS link ON link.trip_id = trips.id
+            WHERE user_id = ? AND trips.id = ?
         """, (user_id, trip_id)).fetchone()
 
         return _attach_trip_photos(conn, [dict(row)], trip_id)[0] if row else None

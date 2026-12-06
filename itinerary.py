@@ -3,6 +3,9 @@ from itertools import groupby
 
 import streamlit as st
 
+from database import get_itinerary_trip_id
+from trips import show_create_trip, show_linked_trip
+
 from itinerary_import import MAX_TEXT, parse_itinerary
 from itinerary_store import (
     delete_activity,
@@ -178,18 +181,24 @@ def show_itineraries():
     )
     plan = plans[active]
     activities = get_itinerary_activities(_user_id(), active)
+    trip_id = get_itinerary_trip_id(_user_id(), active)
 
     with st.container(border=True):
         st.subheader(plan["title"])
         st.caption(f"{plan['destination']} · {plan['start_date']} 至 {plan['end_date']}")
         if plan["notes"]:
             st.text(plan["notes"])
-        edit, remove, _ = st.columns([1, 1, 3])
-        if edit.button("编辑行程", key=f"edit_itinerary_{active}"):
-            st.session_state.pop(f"itinerary_import_{active}", None)
-            edit_itinerary(plan)
-        if remove.button("删除行程", key=f"delete_itinerary_{active}"):
-            confirm_removal(plan)
+        with st.container(horizontal=True):
+            if trip_id is None:
+                if st.button("创建旅行记录", type="primary", key=f"create_trip_from_itinerary_{active}"):
+                    show_create_trip(plan)
+            elif st.button("查看旅行记录", type="primary", key=f"view_itinerary_trip_{active}"):
+                show_linked_trip(trip_id)
+            if st.button("编辑行程", key=f"edit_itinerary_{active}"):
+                st.session_state.pop(f"itinerary_import_{active}", None)
+                edit_itinerary(plan)
+            if st.button("删除行程", key=f"delete_itinerary_{active}"):
+                confirm_removal(plan)
 
     timeline, add = st.columns([3, 2], vertical_alignment="center")
     timeline.subheader("每日安排")

@@ -183,71 +183,6 @@ footer {
     margin-top: auto;
 }
 
-/* 旅行推荐卡片：统一尺寸 */
-
-.travel-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 18px;
-    align-items: stretch;
-    margin-bottom: 15px;
-}
-
-.travel-card {
-    background: white;
-    border-radius: 16px;
-    overflow: hidden;
-    border: 1px solid #E4EAE3;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    box-sizing: border-box;
-    transition: transform 0.25s ease,
-                box-shadow 0.25s ease;
-}
-
-.travel-card:hover {
-    transform: translateY(-4px);
-    box-shadow: 0 8px 24px rgba(25,61,52,0.10);
-}
-
-.travel-card img {
-    display: block;
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    object-fit: cover;
-}
-
-.travel-content {
-    padding: 20px;
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    min-height: 155px;
-    box-sizing: border-box;
-}
-
-.travel-tag {
-    font-size: 11px;
-    color: #39765B;
-    letter-spacing: 2px;
-    min-height: 18px;
-}
-
-.travel-title {
-    font-size: 21px;
-    font-weight: 600;
-    margin: 8px 0;
-    color: #193D34;
-}
-
-.travel-description {
-    color: #75867C;
-    font-size: 13px;
-    line-height: 1.8;
-    margin-top: 5px;
-}
-
 /* 模块标题 */
 
 .section-title {
@@ -339,17 +274,7 @@ footer {
 
 /* 响应式布局 */
 
-@media (max-width: 1000px) {
-    .travel-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-}
-
 @media (max-width: 650px) {
-    .travel-grid {
-        grid-template-columns: 1fr;
-    }
-
     .hero-title {
         font-size: 27px;
     }
@@ -416,14 +341,6 @@ footer {
     .stat-value {
         font-size: 25px;
     }
-
-    .travel-title {
-        font-size: 17px;
-    }
-
-    .travel-content {
-        padding: 14px;
-    }
 }
 
 </style>
@@ -451,13 +368,13 @@ pages = {
     "消费统计": ":material/payments:"
 }
 
-if "page" not in st.session_state:
+if st.session_state.get("page") not in pages:
     st.session_state.page = "首页总览"
 
 with st.sidebar:
     st.markdown("""
     <div class="brand">✳ WanderLog</div>
-    <div class="brand-subtitle">YOUR JOURNEY, YOUR STORY</div>
+    <div class="brand-subtitle">记录旅行足迹</div>
     """, unsafe_allow_html=True)
 
     for name, icon in pages.items():
@@ -478,7 +395,7 @@ with st.sidebar:
     st.markdown("""
     <div style="color:#A9C4B5;font-size:12px;
     line-height:2;padding:12px;">
-        THE WORLD IS YOURS.<br>
+
         世界很大，出发吧。
     </div>
     """, unsafe_allow_html=True)
@@ -631,23 +548,6 @@ def stat_card(icon, label, value):
     """, unsafe_allow_html=True)
 
 
-# ==================== 旅行推荐卡片 ====================
-
-def travel_card(image, tag, title, description):
-    return f"""
-    <div class="travel-card">
-        <img src="{image}" alt="{title}">
-        <div class="travel-content">
-            <div class="travel-tag">{tag}</div>
-            <div class="travel-title">{title}</div>
-            <div class="travel-description">
-                {description}
-            </div>
-        </div>
-    </div>
-    """
-
-
 # ==================== 我的旅行记录 ====================
 
 def travel_records():
@@ -667,47 +567,6 @@ def travel_records():
                 <div class="empty-description">还没有旅行记录。</div>
             </div>
             """, unsafe_allow_html=True)
-
-
-# ==================== 发现下一站 ====================
-
-def destination_inspiration():
-
-    st.markdown("""
-    <div class="section-title">发现下一站</div>
-    """, unsafe_allow_html=True)
-
-    st.caption("DESTINATION INSPIRATION · 旅行灵感")
-
-    destinations = [
-        (
-            "https://images.unsplash.com/photo-1545569341-9eb8b30979d9?w=800&q=80",
-            "JAPAN",
-            "京都 · 古都漫游",
-            "穿过静谧的街道，在古老寺院与四季风景中寻找生活的诗意。"
-        ),
-        (
-            "https://images.unsplash.com/photo-1512453979798-5ea266f8880c?w=800&q=80",
-            "UNITED ARAB EMIRATES",
-            "迪拜 · 城市探索",
-            "探索现代建筑、城市天际线与沙漠风光。"
-        ),
-        (
-            "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=800&q=80",
-            "NATURE",
-            "山野 · 自然之旅",
-            "远离城市喧嚣，在山川与旷野之间感受自由。"
-        )
-    ]
-
-    cards = "".join(
-        travel_card(*destination)
-        for destination in destinations
-    )
-
-    st.html(
-        f'<div class="travel-grid">{cards}</div>'
-    )
 
 
 # ==================== 首页 ====================
@@ -742,9 +601,6 @@ def home():
     # 优先展示个人旅行记录
     travel_records()
 
-    # 旅行灵感放在个人记录下方
-    destination_inspiration()
-
     st.markdown("""
     <div class="footer">
         © 2026 WanderLog · Designed for curious minds.
@@ -773,8 +629,3 @@ elif page == "行程规划":
 
 elif page == "旅行日记":
     show_trips()
-
-else:
-    st.caption("WANDERLOG / WORKSPACE")
-    st.title(page)
-    st.info("该功能正在开发中。")

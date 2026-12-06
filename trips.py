@@ -23,8 +23,17 @@ from database import (
 # ==================== 新建旅行 ====================
 
 @st.dialog("新建旅行记录", width="large")
-def show_create_trip():
-    trip_form()
+def show_create_trip(itinerary=None):
+    trip_form(itinerary=itinerary)
+
+
+@st.dialog("旅行记录", width="large")
+def show_linked_trip(trip_id):
+    trip = get_trip(st.session_state.user["id"], trip_id)
+    if trip is None:
+        st.error("这条旅行记录已不存在。")
+        return
+    show_trip_card(trip, actions=False)
 
 
 @st.dialog("编辑旅行记录", width="large")
@@ -36,8 +45,16 @@ def show_edit_trip(trip_id):
     trip_form(trip)
 
 
-def trip_form(trip=None):
+def trip_form(trip=None, itinerary=None):
     existing = trip or {}
+    if itinerary is not None:
+        existing = {
+            "title": itinerary["title"],
+            "start_date": itinerary["start_date"],
+            "end_date": itinerary["end_date"],
+            "city_name": itinerary["destination"].strip()[:100],
+        }
+        st.caption(f"来自行程「{itinerary['title']}」。请确认城市，并选择国家和行政区。")
     countries = get_countries()
     saved_country = existing.get("country", "")
     saved_region = existing.get("region_code")
@@ -121,7 +138,7 @@ def trip_form(trip=None):
 
         start_date = st.date_input(
             "出发日期",
-            value=date.fromisoformat(existing["start_date"]) if trip else date.today(),
+            value=date.fromisoformat(existing["start_date"]) if "start_date" in existing else date.today(),
             min_value=date(1900, 1, 1), max_value=date(2100, 12, 31)
         )
 
@@ -129,7 +146,7 @@ def trip_form(trip=None):
 
         end_date = st.date_input(
             "结束日期",
-            value=date.fromisoformat(existing["end_date"]) if trip else date.today(),
+            value=date.fromisoformat(existing["end_date"]) if "end_date" in existing else date.today(),
             min_value=date(1900, 1, 1), max_value=date(2100, 12, 31)
         )
 
@@ -215,7 +232,11 @@ def trip_form(trip=None):
                     st.error("这条旅行记录已不存在。")
                     return
             else:
-                create_trip(**values)
+                try:
+                    create_trip(**values, itinerary_id=itinerary["id"] if itinerary is not None else None)
+                except ValueError as error:
+                    st.error(str(error))
+                    return
 
             st.rerun()
 
@@ -323,7 +344,7 @@ def trip_region_name(trip):
     return trip["city"]
 
 
-def show_trip_card(trip):
+def show_trip_card(trip, actions=True):
     with st.container(border=True):
         title = escape(trip["title"])
         location = " · ".join(escape(part) for part in (trip["country"], trip_region_name(trip), trip["city_name"]) if part)
@@ -355,5 +376,13 @@ def show_trip_card(trip):
                 {description}
             </p>
         """, unsafe_allow_html=True)
-        if st.button("编辑记录", key=f"edit_trip_{trip['id']}", width="content"):
-            show_edit_trip(trip["id"])
+        if actions:
+            with st.container(horizontal=True):
+                if st.button("编辑记录", key=f"edit_trip_{trip['id']}", width="content"):
+                    show_edit_trip(trip["id"])
+                if trip.get("itinerary_id") and st.button(
+                    "查看关联行程", key=f"trip_itinerary_{trip['id']}", width="content"
+                ):
+                    st.session_state.pending_itinerary = trip["itinerary_id"]
+                    st.session_state.page = "行程规划"
+                    st.rerun()

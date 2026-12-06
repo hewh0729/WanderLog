@@ -225,4 +225,12 @@ __marimo__/
 # WanderLog local database
 wanderlog.db
 wanderlog.db-*
-.streamlit/secrets.toml
+
+# Local course materials and macOS metadata
+/.ppt-build/
+/汇报PPT/
+/*测试照片/
+/*测试票据.png
+/*-导入测试.md
+/行程导入测试/
+.DS_Store

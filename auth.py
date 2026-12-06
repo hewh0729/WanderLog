@@ -1,4 +1,3 @@
-
 import streamlit as st
 from database import register_user, login_user
 
@@ -86,16 +85,13 @@ def show_auth():
                     ✳ WanderLog
                 </div>
                 <div class="auth-small">
-                    YOUR JOURNEY, YOUR STORY
+                    记录旅行足迹
                 </div>
             </div>
             <div>
                 <div class="auth-slogan">
                     世界很大，<br>
                     故事未完。
-                </div>
-                <div class="auth-small">
-                    EVERY JOURNEY TELLS A STORY.
                 </div>
             </div>
         </div>
@@ -131,7 +127,7 @@ def show_auth():
 
                 submitted = st.form_submit_button(
                     "登录 WanderLog",
-                    use_container_width=True
+                    width="stretch"
                 )
 
                 if submitted:
@@ -170,7 +166,7 @@ def show_auth():
 
                 submitted = st.form_submit_button(
                     "创建我的账户",
-                    use_container_width=True
+                    width="stretch"
                 )
 
                 if submitted:
@@ -189,5 +185,5 @@ def show_auth():
                             st.error(message)
 
         st.caption(
-            "© 2026 WanderLog · Your journey starts here."
+            "© 2026 WanderLog"
         )

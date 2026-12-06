@@ -27,6 +27,15 @@ from receipt_ocr import recognize_receipt
 
 
 
+EXPENSE_ICONS = {
+    "交通": "train",
+    "住宿": "hotel",
+    "餐饮": "restaurant",
+    "门票": "confirmation_number",
+    "购物": "shopping_bag",
+    "其他": "receipt_long",
+}
+
 CITY_IMAGES = Path(__file__).with_name("city_assets")
 RECOMMENDED_CITIES = (
     ("kyoto", "京都", "JP", "日本", "从东山石板路走到八坂塔，沿着鸭川散步，留出半天逛寺院和庭园。", ("Kyoto", "Kyōto")),
@@ -603,14 +612,37 @@ def show_expenses():
         return
 
     st.subheader("分类小计")
-    st.dataframe(
-        [{"分类": label, "金额": format_yuan(cents)} for label, cents in totals.most_common()],
+    st.table(
+        [
+            {"分类": f":material/{EXPENSE_ICONS.get(label, EXPENSE_ICONS['其他'])}: {label}",
+             "金额": format_yuan(cents)}
+            for label, cents in totals.most_common()
+        ],
         hide_index=True, width="stretch",
     )
     st.subheader("消费明细")
+    st.html("""
+        <style>
+        [class*="st-key-expense_icon_"] [data-testid="stMarkdownContainer"] p {
+            display: grid;
+            place-items: center;
+            width: 2.25rem;
+            height: 2.25rem;
+            margin: 0;
+            border-radius: 0.65rem;
+            background: #E8EEE8;
+            color: #285443;
+        }
+        </style>
+    """)
     for entry in matches:
         with st.container(border=True):
-            details, price, edit, remove = st.columns([4, 2, 1, 1], vertical_alignment="center")
+            icon, details, price, edit, remove = st.columns(
+                [0.85, 4, 2, 1, 1], vertical_alignment="center"
+            )
+            symbol = EXPENSE_ICONS.get(entry["category"], EXPENSE_ICONS["其他"])
+            with icon.container(key=f"expense_icon_{entry['id']}"):
+                st.markdown(f":material/{symbol}:")
             details.text(entry["title"])
             details.caption(" · ".join(filter(None, (entry["spent_on"], entry["category"], entry["trip_title"]))))
             notes = compact_conversion_notes(entry["notes"])
